@@ -3,6 +3,8 @@ import mongoose from "mongoose";
 import { dbConnect } from "@/lib/db";
 import { Tenant } from "@/models/Tenant";
 import { CompanySetting } from "@/models/CompanySetting";
+import { AppConfig, type LoanTypeConfig, invalidateAppConfigCache } from "@/models/AppConfig";
+import { getAssetPreset, parseLoanTypesInput } from "@/lib/asset-presets";
 import { withSuperadmin } from "@/lib/tenant-route";
 import { recordAudit } from "@/lib/audit";
 
@@ -59,6 +61,8 @@ export async function GET(req: Request) {
           currencySymbol: t.currencySymbol ?? "₹",
           countryCode: t.countryCode ?? "IN",
           phoneDialCode: t.phoneDialCode ?? "91",
+          businessCategory: t.businessCategory ?? "two_wheeler",
+          loanTypes: t.loanTypes ?? [],
           expired,
           daysLeft,
           createdAt: t.createdAt?.toISOString(),
@@ -83,6 +87,8 @@ export async function POST(req: Request) {
       currencySymbol?: string;
       countryCode?: string;
       phoneDialCode?: string;
+      businessCategory?: string;
+      loanTypes?: string[] | string;
     };
     try {
       body = await req.json();
@@ -127,6 +133,12 @@ export async function POST(req: Request) {
     const currencySymbol = (body.currencySymbol ?? (currency === "INR" ? "₹" : currency)).trim();
     const countryCode = (body.countryCode ?? (currency === "INR" ? "IN" : "GLOBAL")).trim().toUpperCase();
     const phoneDialCode = String(body.phoneDialCode ?? "91").replace(/\D/g, "") || "91";
+    const businessCategory = (body.businessCategory ?? "two_wheeler").trim();
+    let loanTypeNames = parseLoanTypesInput(body.loanTypes);
+    if (loanTypeNames.length === 0) {
+      const preset = getAssetPreset(businessCategory);
+      loanTypeNames = preset.types;
+    }
 
     const tenant = await Tenant.create({
       tenantId,
@@ -140,6 +152,8 @@ export async function POST(req: Request) {
       currencySymbol,
       countryCode,
       phoneDialCode,
+      businessCategory,
+      loanTypes: loanTypeNames,
     });
 
     await CompanySetting.findOneAndUpdate(
@@ -157,6 +171,28 @@ export async function POST(req: Request) {
       },
       { upsert: true }
     );
+
+    const loanTypeConfigs: LoanTypeConfig[] = loanTypeNames.map((name) => ({
+      name,
+      defaultInterestType: "flat",
+      defaultRate: 0,
+      defaultTenureMonths: 12,
+      defaultEmiDay: 5,
+      active: true,
+    }));
+
+    await AppConfig.findOneAndUpdate(
+      { tenantId, singleton: "appconfig" },
+      {
+        $setOnInsert: {
+          singleton: "appconfig",
+          tenantId,
+          loanTypes: loanTypeConfigs,
+        },
+      },
+      { upsert: true }
+    );
+    invalidateAppConfigCache();
 
     await recordAudit({
       actor: session,

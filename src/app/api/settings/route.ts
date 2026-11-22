@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { dbConnect } from "@/lib/db";
 import { CompanySetting, invalidateCompanySettingCache } from "@/models/CompanySetting";
 import { PenaltyRule, invalidatePenaltyRuleCache } from "@/models/PenaltyRule";
-import { AppConfig, invalidateAppConfigCache } from "@/models/AppConfig";
+import { AppConfig, type LoanTypeConfig, invalidateAppConfigCache, activeLoanTypeNames } from "@/models/AppConfig";
+import { parseLoanTypesInput } from "@/lib/asset-presets";
 import { getSettingsSnapshot } from "@/lib/settings";
 import { withTenant } from "@/lib/tenant-route";
 
@@ -16,11 +17,12 @@ export async function GET() {
 export async function PUT(req: Request) {
   return withTenant(async () => {
     let body: {
-      section?: "company" | "penalty" | "messages";
+      section?: "company" | "penalty" | "messages" | "loanTypes";
       company?: Record<string, unknown>;
       penalty?: Record<string, unknown>;
       waTemplates?: Record<string, unknown>;
       smsTemplates?: Record<string, unknown>;
+      loanTypes?: string[] | string;
     };
   try {
     body = (await req.json()) as typeof body;
@@ -87,8 +89,49 @@ export async function PUT(req: Request) {
     });
   }
 
+  if (body.section === "loanTypes") {
+    const names = parseLoanTypesInput(body.loanTypes);
+    if (names.length > 0) {
+      const loanTypes: LoanTypeConfig[] = names.map((name) => ({
+        name,
+        defaultInterestType: "flat",
+        defaultRate: 0,
+        defaultTenureMonths: 12,
+        defaultEmiDay: 5,
+        active: true,
+      }));
+      const updated = await AppConfig.findOneAndUpdate(
+        { singleton: "appconfig" },
+        { $set: { loanTypes }, $setOnInsert: { singleton: "appconfig" } },
+        { upsert: true, returnDocument: "after" }
+      );
+      invalidateAppConfigCache();
+      return NextResponse.json({ loanTypes: activeLoanTypeNames(updated.toObject()) });
+    }
+    return NextResponse.json({ error: "At least one valid loan type is required." }, { status: 400 });
+  }
+
   if (body.section === "company" && body.company) {
     const c = body.company;
+    if (body.loanTypes !== undefined || c.loanTypes !== undefined) {
+      const names = parseLoanTypesInput(body.loanTypes ?? c.loanTypes);
+      if (names.length > 0) {
+        const loanTypes: LoanTypeConfig[] = names.map((name) => ({
+          name,
+          defaultInterestType: "flat",
+          defaultRate: 0,
+          defaultTenureMonths: 12,
+          defaultEmiDay: 5,
+          active: true,
+        }));
+        await AppConfig.findOneAndUpdate(
+          { singleton: "appconfig" },
+          { $set: { loanTypes }, $setOnInsert: { singleton: "appconfig" } },
+          { upsert: true }
+        );
+        invalidateAppConfigCache();
+      }
+    }
     const updated = await CompanySetting.findOneAndUpdate(
       { singleton: "company" },
       {

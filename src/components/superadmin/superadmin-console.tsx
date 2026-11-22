@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge, Button, Card, CardHeader } from "@/components/ui";
 import { Field, Input, Select } from "@/components/form";
+import { ASSET_PRESETS, getAssetPreset } from "@/lib/asset-presets";
 
 interface TenantRow {
   tenantId: string;
@@ -18,6 +19,8 @@ interface TenantRow {
   currencySymbol?: string;
   countryCode?: string;
   phoneDialCode?: string;
+  businessCategory?: string;
+  loanTypes?: string[];
   expired: boolean;
   daysLeft: number | null;
   counts: { customers: number; loans: number; users: number };
@@ -439,11 +442,16 @@ function TenantTableRow({
     <>
       <tr className="border-b border-zinc-100 last:border-0">
         <td className="px-4 py-3">
-          <div className="flex items-center gap-1.5 font-medium text-zinc-900">
+          <div className="flex flex-wrap items-center gap-1.5 font-medium text-zinc-900">
             <span>{row.businessName}</span>
             {row.currency && row.currency !== "INR" ? (
               <span className="inline-flex items-center rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
                 {row.currency} · {row.currencySymbol}
+              </span>
+            ) : null}
+            {row.businessCategory && row.businessCategory !== "two_wheeler" ? (
+              <span className="inline-flex items-center rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                {getAssetPreset(row.businessCategory).shortLabel}
               </span>
             ) : null}
           </div>
@@ -519,7 +527,22 @@ function EditTenantForm({
   const [currency, setCurrency] = useState(row.currency || "INR");
   const [currencySymbol, setCurrencySymbol] = useState(row.currencySymbol || "₹");
   const [phoneDialCode, setPhoneDialCode] = useState(row.phoneDialCode || "91");
+  const [businessCategory, setBusinessCategory] = useState(row.businessCategory || "two_wheeler");
+  const [loanTypesStr, setLoanTypesStr] = useState(
+    (row.loanTypes && row.loanTypes.length > 0
+      ? row.loanTypes
+      : getAssetPreset(row.businessCategory).types
+    ).join(", ")
+  );
   const [saving, setSaving] = useState(false);
+
+  function handleAssetPresetChange(presetId: string) {
+    setBusinessCategory(presetId);
+    if (presetId !== "custom") {
+      const p = getAssetPreset(presetId);
+      setLoanTypesStr(p.types.join(", "));
+    }
+  }
 
   async function save() {
     setSaving(true);
@@ -535,6 +558,8 @@ function EditTenantForm({
           currency: currency.toUpperCase(),
           currencySymbol,
           phoneDialCode: phoneDialCode.replace(/\D/g, "") || "91",
+          businessCategory,
+          loanTypes: loanTypesStr.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean),
         }),
       });
       onSaved();
@@ -568,6 +593,31 @@ function EditTenantForm({
           onChange={(e) => setPhoneDialCode(e.target.value.replace(/\D/g, ""))}
         />
       </Field>
+      <Field label="Asset / Business Preset">
+        <Select
+          value={businessCategory}
+          onChange={(e) => handleAssetPresetChange(e.target.value)}
+        >
+          {ASSET_PRESETS.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label}
+            </option>
+          ))}
+          <option value="custom">⚙️ Custom Categories</option>
+        </Select>
+      </Field>
+      <div className="sm:col-span-2">
+        <Field label="Loan / Vehicle Types" hint="Comma-separated (e.g. Car, SUV, Tractor)">
+          <Input
+            value={loanTypesStr}
+            onChange={(e) => {
+              setLoanTypesStr(e.target.value);
+              setBusinessCategory("custom");
+            }}
+            placeholder="e.g. Car, SUV / Jeep, Commercial Vehicle"
+          />
+        </Field>
+      </div>
       <Field label="Expires on" hint="leave empty for no expiry">
         <Input type="date" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} />
       </Field>
@@ -604,6 +654,8 @@ function CreateTenantCard({
   const [currencySymbol, setCurrencySymbol] = useState("₹");
   const [countryCode, setCountryCode] = useState("IN");
   const [phoneDialCode, setPhoneDialCode] = useState("91");
+  const [assetPresetId, setAssetPresetId] = useState("two_wheeler");
+  const [loanTypesStr, setLoanTypesStr] = useState(getAssetPreset("two_wheeler").types.join(", "));
   const [saving, setSaving] = useState(false);
 
   function handlePresetChange(idx: number) {
@@ -614,6 +666,14 @@ function CreateTenantCard({
       setCurrencySymbol(p.symbol);
       setCountryCode(p.country);
       setPhoneDialCode(p.dial);
+    }
+  }
+
+  function handleAssetPresetChange(presetId: string) {
+    setAssetPresetId(presetId);
+    if (presetId !== "custom") {
+      const p = getAssetPreset(presetId);
+      setLoanTypesStr(p.types.join(", "));
     }
   }
 
@@ -632,6 +692,8 @@ function CreateTenantCard({
           currencySymbol,
           countryCode: countryCode.toUpperCase(),
           phoneDialCode: phoneDialCode.replace(/\D/g, "") || "91",
+          businessCategory: assetPresetId,
+          loanTypes: loanTypesStr.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean),
         }),
       });
       setTenantId("");
@@ -644,6 +706,8 @@ function CreateTenantCard({
       setCurrencySymbol("₹");
       setCountryCode("IN");
       setPhoneDialCode("91");
+      setAssetPresetId("two_wheeler");
+      setLoanTypesStr(getAssetPreset("two_wheeler").types.join(", "));
       flash("Tenant created.");
       await onCreated();
     } catch (err) {
@@ -690,6 +754,31 @@ function CreateTenantCard({
             onChange={(e) => setPhoneDialCode(e.target.value.replace(/\D/g, ""))}
           />
         </Field>
+        <Field label="Business / Asset Category" hint="Default: 🏍️ Two-Wheeler">
+          <Select
+            value={assetPresetId}
+            onChange={(e) => handleAssetPresetChange(e.target.value)}
+          >
+            {ASSET_PRESETS.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+            <option value="custom">⚙️ Custom Categories</option>
+          </Select>
+        </Field>
+        <div className="sm:col-span-2">
+          <Field label="Loan / Vehicle Types" hint="Comma-separated (e.g. Car, SUV, Tractor)">
+            <Input
+              value={loanTypesStr}
+              onChange={(e) => {
+                setLoanTypesStr(e.target.value);
+                setAssetPresetId("custom");
+              }}
+              placeholder="e.g. 2 Wheeler, Electric Scooter, 3 Wheeler, Other"
+            />
+          </Field>
+        </div>
         <Field label="Plan name">
           <Input value={planName} onChange={(e) => setPlanName(e.target.value)} placeholder="Standard" />
         </Field>

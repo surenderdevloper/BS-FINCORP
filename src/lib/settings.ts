@@ -1,6 +1,6 @@
 import { getCompanySetting } from "@/models/CompanySetting";
 import { getPenaltyRuleObj } from "@/models/PenaltyRule";
-import { getAppConfig } from "@/models/AppConfig";
+import { getAppConfig, activeLoanTypeNames } from "@/models/AppConfig";
 import { getDefaultMessageTemplates } from "@/lib/message-config";
 
 /** Company settings in the same shape the /api/settings GET returns. */
@@ -42,6 +42,7 @@ export interface SettingsSnapshot {
   company: CompanySettingsData;
   penalty: PenaltySettingsData;
   messages: MessagesSettingsData;
+  loanTypes: string[];
 }
 
 /**
@@ -103,5 +104,6 @@ export async function getSettingsSnapshot(): Promise<SettingsSnapshot> {
       },
       defaults,
     },
+    loanTypes: activeLoanTypeNames(config.toObject()),
   };
 }

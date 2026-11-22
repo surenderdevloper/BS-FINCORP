@@ -26,6 +26,8 @@ const tenantSchema = new mongoose.Schema(
     currencySymbol: { type: String, default: "₹", trim: true },
     countryCode: { type: String, default: "IN", trim: true },
     phoneDialCode: { type: String, default: "91", trim: true },
+    businessCategory: { type: String, default: "two_wheeler", trim: true },
+    loanTypes: { type: [String], default: [] },
   },
   { timestamps: true }
 );

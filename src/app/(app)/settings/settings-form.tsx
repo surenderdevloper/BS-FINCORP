@@ -6,6 +6,7 @@ import { Field, Input } from "@/components/form";
 import { Icon } from "@/components/icons";
 import { cachedGet, invalidateCached, peekCached } from "@/lib/client-fetch";
 import { TEMPLATE_TOKENS, WA_TEMPLATES_META, SMS_TEMPLATES_META } from "@/lib/message-templates";
+import { ASSET_PRESETS, getAssetPreset } from "@/lib/asset-presets";
 import type { CompanySettingsData, MessagesSettingsData, SettingsSnapshot } from "@/lib/settings";
 
 const SETTINGS_URL = "/api/settings";
@@ -51,9 +52,11 @@ const emptyMessages: MessagesSettingsData = {
 export function SettingsForm({
   initialCompany,
   initialMessages,
+  initialLoanTypes,
 }: {
   initialCompany: CompanySettingsData | null;
   initialMessages?: MessagesSettingsData | null;
+  initialLoanTypes?: string[] | null;
 }) {
   const [tab, setTab] = useState<Tab>("company");
   const [company, setCompany] = useState<CompanySettingsData>(
@@ -62,6 +65,13 @@ export function SettingsForm({
   const [messages, setMessages] = useState<MessagesSettingsData>(
     initialMessages ? { ...emptyMessages, ...initialMessages } : emptyMessages
   );
+  const [loanTypesInput, setLoanTypesInput] = useState<string>(
+    (initialLoanTypes && initialLoanTypes.length > 0
+      ? initialLoanTypes
+      : ["2 Wheeler", "Electric Scooter", "3 Wheeler", "Other"]
+    ).join(", ")
+  );
+  const [assetPreset, setAssetPreset] = useState<string>("custom");
   const [loaded, setLoaded] = useState(initialCompany !== null);
   const [saving, setSaving] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
@@ -75,35 +85,46 @@ export function SettingsForm({
 
   useEffect(() => {
     document.title = "Settings";
-    if (initialCompany && initialMessages) return;
+    if (initialCompany && initialMessages && initialLoanTypes) return;
     void (async () => {
       const cached = peekCached<SettingsSnapshot>(SETTINGS_URL);
       if (cached) {
         setCompany({ ...emptyCompany, ...cached.data.company });
         if (cached.data.messages) setMessages({ ...emptyMessages, ...cached.data.messages });
+        if (cached.data.loanTypes && cached.data.loanTypes.length > 0) {
+          setLoanTypesInput(cached.data.loanTypes.join(", "));
+        }
         setLoaded(true);
       }
       try {
         const { data } = await cachedGet<SettingsSnapshot>(SETTINGS_URL);
         setCompany({ ...emptyCompany, ...data.company });
         if (data.messages) setMessages({ ...emptyMessages, ...data.messages });
+        if (data.loanTypes && data.loanTypes.length > 0) {
+          setLoanTypesInput(data.loanTypes.join(", "));
+        }
         setLoaded(true);
       } catch {
         if (!cached) setError("Could not load settings.");
         setLoaded(true);
       }
     })();
-  }, [initialCompany, initialMessages]);
+  }, [initialCompany, initialMessages, initialLoanTypes]);
 
   const saveCompany = async () => {
     setSaving(true);
     setFeedbackMessage(null);
     setError(null);
     try {
+      const loanTypes = loanTypesInput
+        .split(/[,;\n]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+
       const res = await fetch("/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ section: "company", company }),
+        body: JSON.stringify({ section: "company", company, loanTypes }),
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
@@ -111,7 +132,7 @@ export function SettingsForm({
         return;
       }
       invalidateCached(SETTINGS_URL);
-      setFeedbackMessage("Company details saved successfully.");
+      setFeedbackMessage("Company details and loan categories saved successfully.");
     } catch {
       setError("Network error while saving.");
     } finally {
@@ -411,6 +432,71 @@ export function SettingsForm({
                     }
                   />
                 </Field>
+              </div>
+            </div>
+
+            {/* Asset & Loan Categories */}
+            <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 sm:col-span-2 space-y-3">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-700">
+                  Asset &amp; Loan Categories
+                </h3>
+                <p className="mt-0.5 text-xs text-zinc-500">
+                  Select which vehicle or asset types appear in your &quot;New Loan&quot; form (e.g. Bikes, Cars, Tractors).
+                </p>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field label="Category Preset">
+                  <select
+                    className="h-10 w-full rounded-xl border border-zinc-300 bg-white px-3 text-xs font-medium text-zinc-900 shadow-xs focus:border-emerald-500 focus:outline-none"
+                    value={assetPreset}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAssetPreset(val);
+                      if (val !== "custom") {
+                        const p = getAssetPreset(val);
+                        setLoanTypesInput(p.types.join(", "));
+                      }
+                    }}
+                  >
+                    {ASSET_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label}
+                      </option>
+                    ))}
+                    <option value="custom">⚙️ Custom Categories</option>
+                  </select>
+                </Field>
+
+                <div className="sm:col-span-2">
+                  <Field label="Loan / Vehicle Types" hint="Comma-separated">
+                    <Input
+                      value={loanTypesInput}
+                      onChange={(e) => {
+                        setLoanTypesInput(e.target.value);
+                        setAssetPreset("custom");
+                      }}
+                      placeholder="e.g. 2 Wheeler, Electric Scooter, 3 Wheeler, Other"
+                    />
+                  </Field>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <span className="text-[11px] font-medium text-zinc-500">Active form options:</span>
+                {loanTypesInput
+                  .split(/[,;\n]/)
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+                  .map((t) => (
+                    <span
+                      key={t}
+                      className="inline-flex items-center rounded-md bg-white px-2 py-0.5 text-xs font-medium text-zinc-800 ring-1 ring-zinc-200"
+                    >
+                      {t}
+                    </span>
+                  ))}
               </div>
             </div>
             <div className="sm:col-span-2">

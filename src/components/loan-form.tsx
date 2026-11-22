@@ -395,7 +395,10 @@ export function LoanForm({ loanTypes }: { loanTypes?: LoanTypeOption[] }) {
     setSelectedCustomer(null);
     setSearch("");
     setSearchResults([]);
-    setVehicle(emptyVehicle);
+    setVehicle({
+      ...emptyVehicle,
+      loanType: typeOptions[0]?.name ?? emptyVehicle.loanType,
+    });
     setFinancial({ ...financial, startDate: "" });
     setGuarantor(emptyGuarantor);
     setFieldErrors({});
@@ -612,7 +615,13 @@ export function LoanForm({ loanTypes }: { loanTypes?: LoanTypeOption[] }) {
                     <Input
                       value={vehicle.name}
                       invalid={!!fieldErrors.vehicleName}
-                      placeholder="e.g. Honda Activa 6G"
+                      placeholder={
+                        typeOptions[0]?.name.toLowerCase().includes("tractor")
+                          ? "e.g. Swaraj 744 FE / Mahindra 575"
+                          : typeOptions[0]?.name.toLowerCase().includes("car") || typeOptions[0]?.name.toLowerCase().includes("4")
+                            ? "e.g. Swift Dzire / Hyundai Creta"
+                            : "e.g. Honda Activa 6G / Hero HF"
+                      }
                       onChange={(e) => setField("vehicle", "name", e.target.value)}
                     />
                   </Field>

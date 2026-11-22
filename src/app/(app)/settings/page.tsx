@@ -23,6 +23,7 @@ export default async function SettingsPage() {
     <SettingsForm
       initialCompany={snapshot?.company ?? null}
       initialMessages={snapshot?.messages ?? null}
+      initialLoanTypes={snapshot?.loanTypes ?? null}
     />
   );
 }

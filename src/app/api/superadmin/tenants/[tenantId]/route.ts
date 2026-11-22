@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { dbConnect } from "@/lib/db";
 import { Tenant } from "@/models/Tenant";
 import { CompanySetting, invalidateCompanySettingCache } from "@/models/CompanySetting";
+import { AppConfig, type LoanTypeConfig, invalidateAppConfigCache } from "@/models/AppConfig";
+import { parseLoanTypesInput } from "@/lib/asset-presets";
 import { withSuperadmin } from "@/lib/tenant-route";
 import { recordAudit } from "@/lib/audit";
 
@@ -27,6 +29,8 @@ export async function PATCH(req: Request, ctx: RouteContext) {
       currencySymbol?: string;
       countryCode?: string;
       phoneDialCode?: string;
+      businessCategory?: string;
+      loanTypes?: string[] | string;
     };
     try {
       body = await req.json();
@@ -41,6 +45,27 @@ export async function PATCH(req: Request, ctx: RouteContext) {
     if (body.currencySymbol !== undefined) set.currencySymbol = String(body.currencySymbol).trim();
     if (body.countryCode !== undefined) set.countryCode = String(body.countryCode).trim().toUpperCase();
     if (body.phoneDialCode !== undefined) set.phoneDialCode = String(body.phoneDialCode).replace(/\D/g, "") || "91";
+    if (body.businessCategory !== undefined) set.businessCategory = String(body.businessCategory).trim();
+    if (body.loanTypes !== undefined) {
+      const names = parseLoanTypesInput(body.loanTypes);
+      if (names.length > 0) {
+        set.loanTypes = names;
+        const loanTypeConfigs: LoanTypeConfig[] = names.map((name) => ({
+          name,
+          defaultInterestType: "flat",
+          defaultRate: 0,
+          defaultTenureMonths: 12,
+          defaultEmiDay: 5,
+          active: true,
+        }));
+        await AppConfig.findOneAndUpdate(
+          { tenantId, singleton: "appconfig" },
+          { $set: { loanTypes: loanTypeConfigs }, $setOnInsert: { singleton: "appconfig", tenantId } },
+          { upsert: true }
+        );
+        invalidateAppConfigCache();
+      }
+    }
 
     if (body.planStatus !== undefined) {
       if (PLAN_STATUSES.includes(body.planStatus as (typeof PLAN_STATUSES)[number])) {
