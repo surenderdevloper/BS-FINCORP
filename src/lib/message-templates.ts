@@ -61,6 +61,22 @@ export const SMS_TEMPLATES_META: { key: string; label: string; hint: string }[] 
 
 /** Replace `{token}` placeholders in a template string with real values. */
 export function renderTemplate(template: string, vars: TemplateVars): string {
+  let text = template;
+
+  // Auto-heal legacy templates that accidentally stored sample values from old defaults
+  if (text.includes("Ramesh Kumar")) {
+    text = text.replace(/Ramesh Kumar/g, "{name}");
+  }
+  if (text.includes("GFM-0001")) {
+    text = text.replace(/GFM-0001/g, "{loan}");
+  }
+  if (/₹?\s*4,?917/.test(text)) {
+    text = text.replace(/₹?\s*4,?917/g, "{amount}");
+  }
+  if (/दिनांक\s+\d{1,2}\/\d{1,2}\/\d{4}/.test(text) && !text.includes("{date}")) {
+    text = text.replace(/दिनांक\s+\d{1,2}\/\d{1,2}\/\d{4}/g, "दिनांक {date}");
+  }
+
   const brand = vars.brand?.trim() || "";
   const defaultPhone = brand.toUpperCase().includes("BS FINCORP") ? "9828295643, 8890732992" : "";
   const phone = vars.phone?.trim() || defaultPhone;
@@ -76,10 +92,13 @@ export function renderTemplate(template: string, vars: TemplateVars): string {
     total_paid: vars.totalPaid != null ? inr(vars.totalPaid) : "",
     outstanding: vars.outstanding != null ? inr(vars.outstanding) : "",
   };
-  let rendered = template.replace(/\{([a-z_]+)\}/gi, (whole, key: string) => {
+  let rendered = text.replace(/\{([a-z_]+)\}/gi, (whole, key: string) => {
     const k = key.toLowerCase();
     return k in map ? map[k] : whole;
   });
+
+  // Clean up any double rupee signs if template had ₹{amount}
+  rendered = rendered.replace(/₹\s*₹/g, "₹");
 
   // If message includes brand signoff (e.g. "- BS FINCORP") but didn't include the contact number:
   if (

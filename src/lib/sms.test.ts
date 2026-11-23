@@ -81,6 +81,48 @@ test("buildSmsUrl prefixes +91 and encodes the message body", () => {
   assert.equal(url, "sms:+919876543210?body=Hello%20Ramesh%2C%20EMI%20due!");
 });
 
+test("buildSmsMessage correctly populates custom tokenized template", () => {
+  const customTmpl = "नमस्ते {name} जी,\nआपके लोन {loan} की EMI {amount} दिनांक {date} को देय है।\n- {brand}";
+  const msg = buildSmsMessage(
+    "upcoming",
+    {
+      customerName: "Lokesh Bishnoi",
+      loanNo: "GFM-0026",
+      amount: 3022,
+      dueDate: "2026-11-20T00:00:00.000Z",
+      brandingName: "BS FINCORP",
+    },
+    customTmpl
+  );
+  assert.match(msg, /नमस्ते Lokesh Bishnoi जी/);
+  assert.match(msg, /GFM-0026/);
+  assert.match(msg, /₹3,022/);
+  assert.match(msg, /20\/11\/2026/);
+  assert.match(msg, /- BS FINCORP/);
+});
+
+test("buildSmsMessage auto-heals legacy templates containing sample data", () => {
+  const legacyTmpl = "नमस्ते Ramesh Kumar जी,\nआपके लोन GFM-0001 की EMI ₹4,917 दिनांक 20/11/2026 को देय है।\nकृपया समय पर भुगतान करें।\n\n- BS FINCORP\nContact: 8890732992";
+  const msg = buildSmsMessage(
+    "upcoming",
+    {
+      customerName: "Sunil Verma",
+      loanNo: "GFM-0099",
+      amount: 1500,
+      dueDate: "2026-12-05T00:00:00.000Z",
+      brandingName: "BS FINCORP",
+    },
+    legacyTmpl
+  );
+  assert.ok(!msg.includes("Ramesh Kumar"), "Ramesh Kumar should be replaced");
+  assert.ok(!msg.includes("GFM-0001"), "GFM-0001 should be replaced");
+  assert.ok(!msg.includes("4,917"), "4,917 should be replaced");
+  assert.match(msg, /नमस्ते Sunil Verma जी/);
+  assert.match(msg, /GFM-0099/);
+  assert.match(msg, /₹1,500/);
+  assert.match(msg, /05\/12\/2026/);
+});
+
 test("buildSmsUrl uses & separator on iOS and the alternate link swaps it", () => {
   const ios = buildSmsUrl("9876543210", "Reminder", "ios");
   assert.match(ios, /sms:\+919876543210&body=Reminder/);
