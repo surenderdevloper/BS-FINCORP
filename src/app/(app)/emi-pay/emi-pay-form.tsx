@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Badge, Button, Card, CardHeader } from "@/components/ui";
 import { Field, Input, Select } from "@/components/form";
 import { Icon } from "@/components/icons";
@@ -61,6 +62,7 @@ interface ReceiptResult {
   emiDescription?: string;
   mode: string;
   paidAt: string;
+  loanClosed?: boolean;
 }
 
 const defaultDue = (emis: EmiRow[]) => {
@@ -215,6 +217,9 @@ export function EmiPayForm({
       }
       invalidateCached(CUSTOMERS_LIST_CACHE_KEY);
       if (data.payment) setReceipt(data.payment);
+      if (data.payment?.loanClosed) {
+        void loadList("");
+      }
       void loadDetail(loan.loanNo, paymentDate);
     } catch {
       setError("Network error while saving payment.");
@@ -520,6 +525,18 @@ export function EmiPayForm({
             <div>
               <h2 className="text-base font-semibold text-zinc-900">Payment recorded</h2>
               <p className="text-sm text-zinc-500">Receipt {receipt.receiptNo} generated. Print a copy below.</p>
+              {receipt.loanClosed && (
+                <div className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800">
+                  <Icon name="check" size={14} />
+                  <span>All EMIs paid — Loan {receipt.loanNo} is now Closed.</span>
+                  <Link
+                    href={`/noc?loan=${encodeURIComponent(receipt.loanNo)}`}
+                    className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 font-semibold text-white hover:bg-emerald-700"
+                  >
+                    <Icon name="noc" size={12} /> Generate NOC
+                  </Link>
+                </div>
+              )}
             </div>
             <div className="flex flex-wrap gap-2">
               {loan && (

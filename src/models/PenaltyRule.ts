@@ -1,6 +1,7 @@
 import mongoose, { type InferSchemaType } from "mongoose";
 import { currentTenantId, multiTenantEnabled } from "@/lib/tenant";
 import { tenantPlugin } from "@/lib/tenant-plugin";
+import { startOfToday } from "@/lib/dates";
 
 const penaltyRuleSchema = new mongoose.Schema(
   {
@@ -75,9 +76,10 @@ export async function computePenaltyForEmi(
 ): Promise<{ daysLate: number; penalty: number }> {
   const effectiveRule = rule ?? (await getPenaltyRuleObj());
   const msPerDay = 24 * 60 * 60 * 1000;
-  const startToday = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
-  const startDue = Date.UTC(new Date(dueDate).getUTCFullYear(), new Date(dueDate).getUTCMonth(), new Date(dueDate).getUTCDate());
-  const rawLate = Math.floor((startToday - startDue) / msPerDay);
+  const startTodayMs = startOfToday(today).getTime();
+  const due = new Date(dueDate);
+  const startDue = Date.UTC(due.getUTCFullYear(), due.getUTCMonth(), due.getUTCDate());
+  const rawLate = Math.floor((startTodayMs - startDue) / msPerDay);
   const daysLate = Math.max(0, rawLate - (effectiveRule.graceDays ?? 0));
 
   if (!effectiveRule.enabled || daysLate <= 0) return { daysLate: 0, penalty: 0 };

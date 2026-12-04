@@ -51,7 +51,22 @@ export async function POST(req: Request, ctx: RouteContext) {
     .sort({ emiNo: 1 })
     .lean();
   if (!pendingEmis.length) {
-    return NextResponse.json({ error: "This loan has no outstanding EMIs to close." }, { status: 409 });
+    // All EMIs were already paid earlier (e.g. via EMI Pay); simply mark the
+    // loan closed so the operator can generate NOC without being stuck.
+    loan.status = "closed";
+    loan.closedAt = today;
+    await loan.save();
+    invalidateCustomersListCache();
+    invalidateDashboardCache();
+    return NextResponse.json({
+      loanNo: loan.loanNo,
+      closedAt: loan.closedAt.toISOString(),
+      settledAmount: 0,
+      penalty: 0,
+      discount: 0,
+      advanceUsed: 0,
+      receiptNo: "",
+    });
   }
 
   const rule = await getPenaltyRuleObj();

@@ -24,7 +24,10 @@ export function endOfISTDay(isoDate: string): Date {
 }
 
 export function startOfToday(d: Date): Date {
-  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  // Use the IST business calendar date (even between 12:00 AM–5:30 AM IST when
+  // a UTC server is still on the previous UTC day) while keeping UTC midnight
+  // alignment with stored EMI `dueDate` values.
+  return parseCalendarDate(isoDateIST(d)) ?? new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 }
 
 export function endOfToday(d: Date): Date {

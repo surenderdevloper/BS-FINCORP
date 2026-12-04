@@ -73,7 +73,7 @@ export default function CloseLoanPage() {
   };
 
   const onClose = async () => {
-    if (!loan || loan.totals.pendingCount === 0) return;
+    if (!loan) return;
     setConfirming(true);
     setError(null);
     try {
@@ -159,7 +159,7 @@ export default function CloseLoanPage() {
 
       {loan && loan.totals.pendingCount === 0 && (
         <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-          <Icon name="alert" size={16} /> This loan has no outstanding EMIs — nothing to settle.
+          <Icon name="alert" size={16} /> All EMIs are already paid — click below to mark this loan Closed so you can generate NOC.
         </div>
       )}
 
@@ -235,10 +235,10 @@ export default function CloseLoanPage() {
             <Button
               variant="danger"
               onClick={onClose}
-              disabled={confirming || loan.totals.pendingCount === 0}
+              disabled={confirming}
             >
               <Icon name="close" size={16} />
-              {confirming ? "Closing…" : "Close Loan & Settle"}
+              {confirming ? "Closing…" : loan.totals.pendingCount === 0 ? "Mark Loan Closed" : "Close Loan & Settle"}
             </Button>
           </div>
         </Card>
@@ -259,7 +259,7 @@ export default function CloseLoanPage() {
               </div>
               <div>
                 <p className="text-xs text-emerald-700/70">Receipt</p>
-                <p className="font-mono font-semibold text-emerald-900">{result.receiptNo}</p>
+                <p className="font-mono font-semibold text-emerald-900">{result.receiptNo || "No settlement due"}</p>
               </div>
             </div>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

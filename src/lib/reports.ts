@@ -4,7 +4,7 @@ import { Payment } from "@/models/Payment";
 import { Customer } from "@/models/Customer";
 import { Emi } from "@/models/Emi";
 import { computePenaltyForEmi, getPenaltyRuleObj } from "@/models/PenaltyRule";
-import { endOfISTDay, isoDateIST, startOfISTDay } from "@/lib/dates";
+import { endOfISTDay, isoDateIST, startOfISTDay, startOfToday } from "@/lib/dates";
 import { formatEmiNumbers } from "@/lib/emi-names";
 import { splitPaymentPenalty } from "@/lib/payment-allocation";
 
@@ -114,6 +114,7 @@ export async function buildReport(input: {
     const customerMap = new Map(customers.map((c) => [c._id.toString(), c]));
 
     const now = new Date();
+    const calendarToday = startOfToday(now);
     const penaltyRule = await getPenaltyRuleObj();
 
     // 2. Overdue EMIs with unpaid penalties
@@ -121,7 +122,7 @@ export async function buildReport(input: {
     const overdueEmis = await Emi.find({
       loanId: { $in: activeLoanIds },
       status: { $ne: "paid" },
-      dueDate: { $lt: now },
+      dueDate: { $lt: calendarToday },
     })
       .select("loanId loanNo emiNo dueDate amount paidAmount penalty carriedIn")
       .sort({ dueDate: -1 })

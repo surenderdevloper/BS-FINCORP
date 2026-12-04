@@ -13,6 +13,7 @@ interface RawLoanLean {
   _id: Types.ObjectId;
   loanNo: string;
   status: string;
+  advance?: number;
   customerId: Types.ObjectId;
   vehicle: { name: string };
   financial: { loanAmount: number; startDate: Date };
@@ -143,7 +144,7 @@ export async function listCustomers(input: { search?: string; limit?: number; to
 
     const rawLoans = await Loan.find({ customerId: { $in: customers.map((c) => c._id) } })
       .sort({ createdAt: -1 })
-      .select("_id loanNo status customerId vehicle.name financial.loanAmount financial.startDate paymentPlan.monthlyEmi paymentPlan.totalPayable")
+      .select("_id loanNo status advance customerId vehicle.name financial.loanAmount financial.startDate paymentPlan.monthlyEmi paymentPlan.totalPayable")
       .lean()
       .exec();
     const loans = rawLoans as unknown as RawLoanLean[];
@@ -221,6 +222,7 @@ export async function listCustomers(input: { search?: string; limit?: number; to
       const rows = loansForCustomer.map((loan): CustomerLoanStat => {
         const stats = statsByLoan.get(loan._id.toString());
         const calcs = stats ?? { totalPaid: 0, paidCount: 0, pendingCount: 0, overdueCount: 0, pendingAmount: 0 };
+        const adv = loan.status === "closed" ? 0 : Math.max(0, loan.advance ?? 0);
         return {
           loanNo: loan.loanNo,
           status: loan.status,
@@ -233,7 +235,7 @@ export async function listCustomers(input: { search?: string; limit?: number; to
           paidCount: calcs.paidCount,
           pendingCount: calcs.pendingCount,
           overdueCount: calcs.overdueCount,
-          outstandingAmount: calcs.pendingAmount,
+          outstandingAmount: Math.max(0, calcs.pendingAmount - adv),
         };
       });
 
@@ -554,10 +556,21 @@ export async function getCustomerDetail(id: string): Promise<CustomerDetail | nu
   }
 
   totals.totalPaid = loanDetails.reduce((n, l) => n + l.totals.paidAmount, 0);
-  totals.pendingAmount = loanDetails.reduce((n, l) => n + l.totals.pendingAmount, 0);
   totals.totalPenalty = loanDetails.reduce((n, l) => n + l.totals.totalPenalty, 0);
   totals.overdueCount = loanDetails.reduce((n, l) => n + l.totals.overdueCount, 0);
-  totals.outstanding = totals.pendingAmount + totals.totalPenalty;
+
+  let netPendingTotal = 0;
+  let netOutstandingTotal = 0;
+  for (const l of loanDetails) {
+    const adv = l.status === "closed" ? 0 : Math.max(0, l.advance ?? 0);
+    const netPending = Math.max(0, l.totals.pendingAmount - adv);
+    const remainingAdv = Math.max(0, adv - l.totals.pendingAmount);
+    const netOutstanding = Math.max(0, netPending + l.totals.totalPenalty - remainingAdv);
+    netPendingTotal += netPending;
+    netOutstandingTotal += netOutstanding;
+  }
+  totals.pendingAmount = netPendingTotal;
+  totals.outstanding = netOutstandingTotal;
 
   return {
     _id: customer._id.toString(),

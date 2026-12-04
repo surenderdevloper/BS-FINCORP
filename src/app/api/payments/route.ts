@@ -282,7 +282,14 @@ export async function POST(req: Request) {
     ]);
   }
 
+  const remainingUnpaid = await Emi.countDocuments({ loanId: loan._id, status: { $ne: "paid" } });
+  const loanClosed = remainingUnpaid === 0;
+
   loan.advance = finalAlloc.newAdvance;
+  if (loanClosed) {
+    loan.status = "closed";
+    loan.closedAt = today;
+  }
   await loan.save();
 
   invalidateCustomersListCache();
@@ -309,6 +316,7 @@ export async function POST(req: Request) {
         emiDescription: formatEmiNumbers(emiNumbers),
         mode: payment.mode,
         paidAt: payment.createdAt?.toISOString(),
+        loanClosed,
       },
     },
     { status: 201 }

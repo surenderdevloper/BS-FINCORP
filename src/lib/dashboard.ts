@@ -3,7 +3,7 @@ import { Loan } from "@/models/Loan";
 import { Emi } from "@/models/Emi";
 import { Payment } from "@/models/Payment";
 import { computePenaltyForEmi, getPenaltyRuleObj } from "@/models/PenaltyRule";
-import { isoDateIST, startOfISTDay } from "@/lib/dates";
+import { isoDateIST, startOfISTDay, startOfToday as startOfCalendarToday } from "@/lib/dates";
 import { currentTenantId } from "@/lib/tenant";
 import { formatEmiNumbers } from "@/lib/emi-names";
 import type { DashboardData, OverdueRow, ReminderRow, TodayCollectionRow } from "@/types";
@@ -42,6 +42,7 @@ function populateCustomerName(c: LeanCustomer | null | undefined, fallback: stri
 async function computeDashboardData(today: Date): Promise<DashboardData> {
   const startToday = startOfToday(today);
   const endToday = tomorrow(today);
+  const calendarToday = startOfCalendarToday(today);
 
   const [totalCustomers, activeLoans, closedLoans] = await Promise.all([
     Customer.countDocuments(),
@@ -54,8 +55,6 @@ async function computeDashboardData(today: Date): Promise<DashboardData> {
     closedLoanAgg,
     collectedAgg,
     todayAgg,
-    overdueEmis,
-    pendingEmis,
     partialEmis,
     activeLoanDocs,
     todayPayments,
@@ -77,13 +76,7 @@ async function computeDashboardData(today: Date): Promise<DashboardData> {
       { $match: { createdAt: { $gte: startToday, $lt: endToday }, type: { $ne: "NOC_REPRINT" } } },
       { $group: { _id: null, total: { $sum: "$amount" } } },
     ]),
-    // Overdue = fully-pending EMIs whose due date has passed. Partly-paid EMIs
-    // are tracked separately (see partialEmis) and never counted as overdue.
-    Emi.countDocuments({ status: "pending", dueDate: { $lt: startToday } }),
-    // Pending = every unpaid-in-full EMI (includes overdue), matching the
-    // legacy AVTech software's "EMIs Pending" column.
-    Emi.countDocuments({ status: "pending" }),
-    // Partly-paid EMIs form their own bucket so they don't inflate Pending/Overdue.
+    // Partly-paid EMIs tracked separately as an operational bucket.
     Emi.countDocuments({ status: "partial" }),
     Loan.find({ status: "active" }).select("_id advance").lean().exec(),
     Payment.find({
@@ -108,30 +101,35 @@ async function computeDashboardData(today: Date): Promise<DashboardData> {
     (sum, loan) => sum + ((loan as { advance?: number }).advance ?? 0),
     0
   );
-  const reminderCutoff = new Date(startToday.getTime() + 7 * DAY_MS);
+  const reminderCutoff = new Date(calendarToday.getTime() + 7 * DAY_MS);
 
-  const [pendingAmountAgg, upcomingEmis, overdueEmisRows, reminderEmisRows] = await Promise.all([
+  const [pendingAmountAgg, pendingEmis, upcomingEmis, overdueEmisRows, reminderEmisRows] = await Promise.all([
     Emi.aggregate<{ total: number }>([
       {
         $match: {
           status: { $ne: "paid" },
-          dueDate: { $gte: startToday },
           loanId: { $in: activeLoanIds },
         },
       },
       {
         $group: {
           _id: null,
-          // Total outstanding (principal + interest) of the remaining balance.
-          // Partial EMIs only contribute their unpaid share.
+          // Total outstanding (principal + interest) of the remaining balance
+          // across all unpaid EMIs (both overdue and upcoming). Partial EMIs
+          // only contribute their unpaid share.
           total: {
             $sum: {
               $cond: [
                 { $gt: ["$amount", 0] },
                 {
-                  $subtract: [
-                    { $add: ["$amount", { $ifNull: ["$carriedIn.amount", 0] }] },
-                    { $ifNull: ["$paidAmount", 0] },
+                  $max: [
+                    0,
+                    {
+                      $subtract: [
+                        { $add: ["$amount", { $ifNull: ["$carriedIn.amount", 0] }] },
+                        { $ifNull: ["$paidAmount", 0] },
+                      ],
+                    },
                   ],
                 },
                 0,
@@ -143,15 +141,19 @@ async function computeDashboardData(today: Date): Promise<DashboardData> {
     ]),
     Emi.countDocuments({
       status: { $ne: "paid" },
-      dueDate: { $gte: startToday, $lt: reminderCutoff },
       loanId: { $in: activeLoanIds },
     }),
-    Emi.find({ status: { $ne: "paid" }, dueDate: { $lt: startToday }, loanId: { $in: activeLoanIds } })
+    Emi.countDocuments({
+      status: { $ne: "paid" },
+      dueDate: { $gte: calendarToday, $lt: reminderCutoff },
+      loanId: { $in: activeLoanIds },
+    }),
+    Emi.find({ status: { $ne: "paid" }, dueDate: { $lt: calendarToday }, loanId: { $in: activeLoanIds } })
       .sort({ dueDate: 1 })
       .lean(),
     Emi.find({
       status: { $ne: "paid" },
-      dueDate: { $gte: startToday, $lt: reminderCutoff },
+      dueDate: { $gte: calendarToday, $lt: reminderCutoff },
       loanId: { $in: activeLoanIds },
     })
       .sort({ dueDate: 1 })
@@ -225,7 +227,7 @@ async function computeDashboardData(today: Date): Promise<DashboardData> {
       vehicle: loan.vehicle?.name ?? "",
       dueDate: due.toISOString(),
       amount: dueOf(emi),
-      daysLeft: Math.max(0, Math.ceil((due.getTime() - startToday.getTime()) / DAY_MS)),
+      daysLeft: Math.max(0, Math.round((due.getTime() - calendarToday.getTime()) / DAY_MS)),
     });
   }
 
@@ -330,7 +332,7 @@ async function computeDashboardData(today: Date): Promise<DashboardData> {
     closedLoans,
     closedLoanAmount,
     pendingEmis,
-    overdueEmis,
+    overdueEmis: overdueRows.length,
     partialEmis,
     todayCollection,
     totalDisbursed,
