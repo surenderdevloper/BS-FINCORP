@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allocatePayment, type AllocEmi } from "./payment-allocation";
+import { allocatePayment, splitPaymentPenalty, type AllocEmi } from "./payment-allocation";
 
 const emi = (over: Partial<AllocEmi> = {}): AllocEmi => ({
   _id: over._id ?? "e1",
@@ -112,4 +112,64 @@ test("an EMI carrying a balance from earlier EMIs collects decided + carried", (
   assert.equal(partial.principal, 1538);
   assert.equal(partial.interest, 462);
   assert.equal(partial.emis[0].paidAmount, 2000);
+});
+
+test("splitPaymentPenalty excludes discount-waived penalty from collected penalty", () => {
+  // Customer paid 4 EMIs (20000) and admin waived all 8500 penalty in discount.
+  const fullWaive = splitPaymentPenalty({
+    amount: 20000,
+    principal: 16000,
+    interest: 4000,
+    penalty: 8500,
+    discount: 8500,
+    advanceUsed: 0,
+    advanceAdded: 0,
+  });
+  assert.equal(fullWaive.collected, 0);
+  assert.equal(fullWaive.waived, 8500);
+
+  // Customer paid 5000 toward penalty and got 3500 waived via discount.
+  const partialWaive = splitPaymentPenalty({
+    amount: 25000,
+    principal: 16000,
+    interest: 4000,
+    penalty: 8500,
+    discount: 3500,
+  });
+  assert.equal(partialWaive.collected, 5000);
+  assert.equal(partialWaive.waived, 3500);
+
+  // Full penalty paid in cash with zero discount.
+  const fullCash = splitPaymentPenalty({
+    amount: 28500,
+    principal: 16000,
+    interest: 4000,
+    penalty: 8500,
+    discount: 0,
+  });
+  assert.equal(fullCash.collected, 8500);
+  assert.equal(fullCash.waived, 0);
+
+  // Discount larger than penalty waives all penalty plus base discount.
+  const extraDiscount = splitPaymentPenalty({
+    amount: 19000,
+    principal: 16000,
+    interest: 4000,
+    penalty: 1000,
+    discount: 2000,
+  });
+  assert.equal(extraDiscount.collected, 0);
+  assert.equal(extraDiscount.waived, 1000);
+
+  // Legacy payment without explicit discount using prior advance does not invent a discount.
+  const legacyAdvance = splitPaymentPenalty({
+    amount: 4336,
+    principal: 4000,
+    interest: 618,
+    penalty: 100,
+    advanceUsed: 382,
+  });
+  assert.equal(legacyAdvance.discount, 0);
+  assert.equal(legacyAdvance.collected, 100);
+  assert.equal(legacyAdvance.waived, 0);
 });

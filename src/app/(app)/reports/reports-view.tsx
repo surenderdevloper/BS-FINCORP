@@ -17,7 +17,7 @@ const TYPES: { value: ReportType; label: string; icon: "dashboard" | "close" | "
   { value: "penalties", label: "Penalties", icon: "alert" },
 ];
 
-const MONEY_COLUMNS = new Set(["Amount", "Principal", "Interest", "Penalty", "Loan Amount", "Monthly EMI", "EMI Amount"]);
+const MONEY_COLUMNS = new Set(["Amount", "Principal", "Interest", "Penalty", "Waived", "Discount", "Loan Amount", "Monthly EMI", "EMI Amount"]);
 const CENTER_COLUMNS = new Set(["Tenure (months)", "EMIs", "EMI No", "Days Late", "Status"]);
 const alignClass = (c: string) =>
   MONEY_COLUMNS.has(c) ? "text-right" : CENTER_COLUMNS.has(c) ? "text-center" : "";
@@ -37,7 +37,7 @@ export function ReportsView({
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [penaltyStatusFilter, setPenaltyStatusFilter] = useState<"all" | "pending" | "collected">("all");
+  const [penaltyStatusFilter, setPenaltyStatusFilter] = useState<"all" | "pending" | "collected" | "waived">("all");
   const [onlyWithPenalty, setOnlyWithPenalty] = useState(false);
 
   useEffect(() => {
@@ -111,7 +111,8 @@ export function ReportsView({
       rows = rows.filter((r) => {
         const s = String(r["Status"] ?? "").toLowerCase();
         if (penaltyStatusFilter === "pending") return s.includes("pending") || s.includes("due");
-        if (penaltyStatusFilter === "collected") return s.includes("collected") || s.includes("paid");
+        if (penaltyStatusFilter === "collected") return s.includes("collected");
+        if (penaltyStatusFilter === "waived") return s.includes("waived");
         return true;
       });
     }
@@ -294,7 +295,11 @@ export function ReportsView({
                 value={inr(data.summary.collectedPenalty ?? 0)}
                 icon={<Icon name="cash" />}
                 tone="emerald"
-                trend="Recovered"
+                trend={
+                  (data.summary.waivedPenalty ?? 0) > 0
+                    ? `${inr(data.summary.waivedPenalty ?? 0)} waived`
+                    : "Recovered"
+                }
                 trendUp={true}
                 sparkline={[8, 14, 20, 26, 34, 45, Math.max(48, data.summary.collectedPenalty ?? 0)]}
               />
@@ -410,6 +415,17 @@ export function ReportsView({
                 >
                   <Icon name="check" size={11} />
                   Collected (Paid)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPenaltyStatusFilter("waived")}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                    penaltyStatusFilter === "waived"
+                      ? "bg-amber-600 text-white shadow-xs"
+                      : "border border-zinc-200 bg-zinc-50 text-amber-700 hover:bg-amber-50"
+                  }`}
+                >
+                  Waived (Discount)
                 </button>
               </div>
             )}
@@ -550,6 +566,8 @@ export function ReportsView({
                               tone={
                                 strVal.toLowerCase().includes("pending") || strVal.toLowerCase().includes("due")
                                   ? "red"
+                                  : strVal.toLowerCase().startsWith("waived")
+                                  ? "amber"
                                   : strVal.toLowerCase().includes("collected") || strVal.toLowerCase().includes("paid")
                                   ? "green"
                                   : strVal.toLowerCase() === "active"

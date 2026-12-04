@@ -6,6 +6,7 @@ import { Emi } from "@/models/Emi";
 import { computePenaltyForEmi, getPenaltyRuleObj } from "@/models/PenaltyRule";
 import { endOfISTDay, isoDateIST, startOfISTDay } from "@/lib/dates";
 import { formatEmiNumbers } from "@/lib/emi-names";
+import { splitPaymentPenalty } from "@/lib/payment-allocation";
 
 export type ReportType = "loans-active" | "loans-closed" | "collections" | "penalties";
 
@@ -19,6 +20,7 @@ export interface ReportData {
     totalPenalty?: number;
     pendingPenalty?: number;
     collectedPenalty?: number;
+    waivedPenalty?: number;
   };
 }
 
@@ -54,15 +56,16 @@ export async function buildReport(input: {
 
   if (type === "collections") {
     const payments = await Payment.find({ type: { $ne: "NOC_REPRINT" }, createdAt: { $gte: start, $lte: end } })
-      .select("receiptNo createdAt loanNo customerName amount principal interest penalty mode emiNumbers")
+      .select("receiptNo createdAt loanNo customerName amount principal interest penalty discount advanceUsed advanceAdded mode emiNumbers")
       .sort({ createdAt: -1 })
       .lean()
       .exec();
     let totalAmount = 0;
     let totalPenalty = 0;
     const rows: ReportRow[] = payments.map((p) => {
+      const pen = splitPaymentPenalty(p);
       totalAmount += p.amount;
-      totalPenalty += p.penalty ?? 0;
+      totalPenalty += pen.collected;
       return {
         "Receipt No": p.receiptNo,
         "EMI No": p.emiNumbers && p.emiNumbers.length > 0 ? formatEmiNumbers(p.emiNumbers) : "—",
@@ -72,13 +75,14 @@ export async function buildReport(input: {
         "Amount": p.amount,
         "Principal": p.principal ?? 0,
         "Interest": p.interest ?? 0,
-        "Penalty": p.penalty ?? 0,
+        "Penalty": pen.collected,
+        "Discount": pen.discount,
         "Mode": p.mode === "online" ? "Online" : "Cash",
       };
     });
     return {
       title: type,
-      columns: ["Receipt No", "EMI No", "Date", "Loan No", "Customer", "Amount", "Principal", "Interest", "Penalty", "Mode"],
+      columns: ["Receipt No", "EMI No", "Date", "Loan No", "Customer", "Amount", "Principal", "Interest", "Penalty", "Discount", "Mode"],
       rows,
       summary: { count: payments.length, totalAmount, totalPenalty },
     };
@@ -133,7 +137,7 @@ export async function buildReport(input: {
       paymentQuery.createdAt = { $gte: start, $lte: end };
     }
     const penaltyPayments = await Payment.find(paymentQuery)
-      .select("receiptNo createdAt loanNo customerName amount penalty emiNumbers")
+      .select("receiptNo createdAt loanNo customerName amount principal interest penalty discount advanceUsed advanceAdded emiNumbers")
       .sort({ createdAt: -1 })
       .lean()
       .exec();
@@ -142,6 +146,7 @@ export async function buildReport(input: {
     let totalPenalty = 0;
     let pendingPenalty = 0;
     let collectedPenalty = 0;
+    let waivedPenalty = 0;
     let totalAmount = 0;
 
     // Process Overdue / Due Penalties
@@ -174,21 +179,29 @@ export async function buildReport(input: {
           "Days Late": late.daysLate,
           "Amount": effectiveAmount,
           "Penalty": charge,
+          "Waived": 0,
           "Reference": "Overdue EMI",
         });
       }
     }
 
-    // Process Collected Penalties
+    // Process Collected & Waived Penalties (never count waived discounts as collected)
     for (const p of penaltyPayments) {
       const loan = loanMapByNo.get(p.loanNo);
       const customer = loan ? customerMap.get(loan.customerId?.toString() ?? "") : null;
-      const charge = p.penalty ?? 0;
-      totalPenalty += charge;
-      collectedPenalty += charge;
+      const pen = splitPaymentPenalty(p);
+      totalPenalty += pen.collected;
+      collectedPenalty += pen.collected;
+      waivedPenalty += pen.waived;
       totalAmount += p.amount;
+      const status =
+        pen.collected > 0 && pen.waived > 0
+          ? "Collected (Partial Waive)"
+          : pen.collected > 0
+          ? "Collected (Paid)"
+          : "Waived (Discount)";
       rows.push({
-        "Status": "Collected (Paid)",
+        "Status": status,
         "Loan No": p.loanNo,
         "Customer": p.customerName || customer?.name || "—",
         "Mobile": customer?.mobile ?? "—",
@@ -197,7 +210,8 @@ export async function buildReport(input: {
         "Date": p.createdAt ? isoDateIST(p.createdAt) : "",
         "Days Late": "—",
         "Amount": p.amount,
-        "Penalty": charge,
+        "Penalty": pen.collected,
+        "Waived": pen.waived,
         "Reference": p.receiptNo,
       });
     }
@@ -215,6 +229,7 @@ export async function buildReport(input: {
         "Days Late",
         "Amount",
         "Penalty",
+        "Waived",
         "Reference",
       ],
       rows,
@@ -224,6 +239,7 @@ export async function buildReport(input: {
         totalPenalty,
         pendingPenalty,
         collectedPenalty,
+        waivedPenalty,
       },
     };
   }

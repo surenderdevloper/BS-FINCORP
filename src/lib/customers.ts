@@ -7,6 +7,7 @@ import { startOfToday } from "@/lib/dates";
 import { currentTenantId } from "@/lib/tenant";
 import { buildEmiRows, type EmiRow, type LoanDetail, type RawEmi } from "@/lib/loans";
 import { formatEmiNumbers } from "@/lib/emi-names";
+import { splitPaymentPenalty } from "@/lib/payment-allocation";
 
 interface RawLoanLean {
   _id: Types.ObjectId;
@@ -378,10 +379,7 @@ interface RawPaymentLean {
 }
 
 function paymentToRow(p: RawPaymentLean, emiLookup?: Map<string, number>): CustomerPaymentRow {
-  // Prefer the explicit discount stored on newer payments. Fall back to the
-  // derived value for legacy records: (principal + interest + penalty) − amount.
-  const derived = Math.max(0, p.principal + p.interest + (p.penalty ?? 0) - p.amount);
-  const discount = p.discount != null ? Math.max(0, p.discount) : derived;
+  const { discount } = splitPaymentPenalty(p);
 
   let emiNumbers = p.emiNumbers && p.emiNumbers.length > 0 ? p.emiNumbers : [];
   if (emiNumbers.length === 0 && p.emiIds && p.emiIds.length > 0 && emiLookup) {

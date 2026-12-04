@@ -369,8 +369,18 @@ export default async function DashboardPage() {
                       </span>
                       <span className="flex shrink-0 items-center gap-2 text-right">
                         <span className="text-right">
-                          <span className="block text-sm font-semibold text-zinc-900">{inr(row.settled)}</span>
-                          {row.advanceUsed > 0 && <Badge tone="amber">Advance</Badge>}
+                          <span className="block text-sm font-semibold text-zinc-900">{inr(row.amount)}</span>
+                          {row.discount > 0 && (
+                            <span className="block text-[10px] font-normal text-amber-600">
+                              -{inr(row.discount)} disc
+                            </span>
+                          )}
+                          {row.advanceUsed > 0 && <Badge tone="amber">{inr(row.advanceUsed)} adv</Badge>}
+                          {row.advanceAdded > 0 && (
+                            <span className="block text-[10px] font-normal text-sky-600">
+                              +{inr(row.advanceAdded)} adv
+                            </span>
+                          )}
                         </span>
                         <Link
                           href={`/customers/${row.customerId}/receipt/${row.paymentId}?print=1`}
@@ -421,9 +431,21 @@ export default async function DashboardPage() {
                             </Badge>
                           </td>
                           <td className="whitespace-nowrap px-3 py-3 text-right font-medium text-zinc-900">
-                            <span className="inline-flex items-center justify-end gap-1.5">
-                              {inr(row.settled)}
-                              {row.advanceUsed > 0 && <Badge tone="amber">Advance</Badge>}
+                            <span className="inline-flex flex-col items-end">
+                              <span className="inline-flex items-center justify-end gap-1.5">
+                                {inr(row.amount)}
+                                {row.advanceUsed > 0 && <Badge tone="amber">{inr(row.advanceUsed)} adv</Badge>}
+                              </span>
+                              {row.discount > 0 && (
+                                <span className="text-[10px] font-normal text-amber-600">
+                                  -{inr(row.discount)} disc
+                                </span>
+                              )}
+                              {row.advanceAdded > 0 && (
+                                <span className="text-[10px] font-normal text-sky-600">
+                                  +{inr(row.advanceAdded)} adv
+                                </span>
+                              )}
                             </span>
                           </td>
                           <td className="whitespace-nowrap px-3 py-3 text-right text-zinc-500">

@@ -152,3 +152,50 @@ export function allocatePayment(input: AllocationInput): AllocationResult {
     amount: cash,
   };
 }
+
+export interface PaymentPenaltyInput {
+  amount?: number | null;
+  principal?: number | null;
+  interest?: number | null;
+  penalty?: number | null;
+  discount?: number | null;
+  advanceUsed?: number | null;
+  advanceAdded?: number | null;
+}
+
+export interface PaymentPenaltyBreakdown {
+  /** Total penalty settled/cleared on this receipt (cash + advance + discount). */
+  charged: number;
+  /** Penalty portion waived by discount (not received as real money). */
+  waived: number;
+  /** Actual penalty collected in cash/online or prior advance. */
+  collected: number;
+  /** Effective discount applied on this receipt. */
+  discount: number;
+}
+
+/**
+ * Splits a payment's recorded `penalty` into what was actually collected vs.
+ * what was waived via `discount`.
+ *
+ * Since `allocatePayment` settles `principal + interest` first and `penalty`
+ * second, any discount granted waives penalty before reducing the base EMI.
+ */
+export function splitPaymentPenalty(p: PaymentPenaltyInput): PaymentPenaltyBreakdown {
+  const amount = Math.max(0, p.amount ?? 0);
+  const principal = Math.max(0, p.principal ?? 0);
+  const interest = Math.max(0, p.interest ?? 0);
+  const charged = Math.max(0, p.penalty ?? 0);
+  const advanceUsed = Math.max(0, p.advanceUsed ?? 0);
+  const advanceAdded = Math.max(0, p.advanceAdded ?? 0);
+
+  const derivedDiscount = Math.max(
+    0,
+    principal + interest + charged - amount + advanceAdded - advanceUsed
+  );
+  const discount = p.discount != null ? Math.max(0, p.discount) : derivedDiscount;
+  const waived = Math.min(charged, discount);
+  const collected = Math.max(0, charged - waived);
+
+  return { charged, waived, collected, discount };
+}
