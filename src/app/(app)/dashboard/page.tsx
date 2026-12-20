@@ -90,7 +90,7 @@ export default async function DashboardPage() {
       tone: "emerald" as const,
       icon: <Icon name="users" />,
       href: "/customers",
-      trend: "+8.5%",
+      trend: "Registered",
       trendUp: true,
       sparkline: [35, 42, 48, 55, 60, 64, Math.max(70, data.totalCustomers)],
     },
@@ -130,7 +130,7 @@ export default async function DashboardPage() {
       tone: "red" as const,
       icon: <Icon name="alert" />,
       href: "/emi-pay",
-      trend: data.overdueEmis > 0 ? "Alert" : "All Clear",
+      trend: data.overdueEmis > 0 ? `${data.overdueLoans ?? data.overdueEmis} loans` : "All Clear",
       trendUp: data.overdueEmis === 0,
       sparkline: [15, 12, 14, 10, 8, 9, Math.max(2, data.overdueEmis)],
     },
@@ -150,7 +150,7 @@ export default async function DashboardPage() {
       tone: "sky" as const,
       icon: <Icon name="plus" />,
       href: "/reports?tab=loans-active",
-      trend: "+12%",
+      trend: "Principal",
       trendUp: true,
       sparkline: [30, 45, 55, 70, 80, 92, 100],
     },
@@ -160,7 +160,7 @@ export default async function DashboardPage() {
       tone: "amber" as const,
       icon: <Icon name="cash" />,
       href: "/emi-pay",
-      trend: "Recovery",
+      trend: "Outstanding",
       trendUp: false,
       sparkline: [85, 78, 70, 65, 58, 52, 45],
     },
@@ -170,7 +170,7 @@ export default async function DashboardPage() {
       tone: "emerald" as const,
       icon: <Icon name="cash" />,
       href: "/reports?tab=collections",
-      trend: "+16.8%",
+      trend: "Received",
       trendUp: true,
       sparkline: [20, 35, 48, 62, 75, 90, 105],
     },
@@ -237,6 +237,7 @@ export default async function DashboardPage() {
         activeLoans={data.activeLoans}
         closedLoans={data.closedLoans}
         overdueEmis={data.overdueEmis}
+        overdueLoans={data.overdueLoans}
         collectionTrend={data.collectionTrend}
       />
 

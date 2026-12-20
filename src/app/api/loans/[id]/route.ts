@@ -9,6 +9,7 @@ import { validateCustomerShape, validateFinancialShape } from "@/lib/validators"
 import { getLoanDetail } from "@/lib/loans";
 import { parseCalendarDate } from "@/lib/dates";
 import { invalidateCustomersListCache } from "@/lib/customers";
+import { invalidateDashboardCache } from "@/lib/dashboard";
 import type { LoanFormPayload } from "@/types";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -205,6 +206,7 @@ export async function PUT(req: Request, ctx: RouteContext) {
   }
 
   await loan.save();
+  invalidateDashboardCache();
 
   return NextResponse.json({ loan: await getLoanDetail(loan.loanNo) });
   });

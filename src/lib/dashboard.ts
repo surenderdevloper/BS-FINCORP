@@ -5,8 +5,9 @@ import { Payment } from "@/models/Payment";
 import { computePenaltyForEmi, getPenaltyRuleObj } from "@/models/PenaltyRule";
 import { isoDateIST, startOfISTDay, startOfToday as startOfCalendarToday } from "@/lib/dates";
 import { currentTenantId } from "@/lib/tenant";
+import { APP_TIME_ZONE } from "@/lib/money";
 import { formatEmiNumbers } from "@/lib/emi-names";
-import type { DashboardData, OverdueRow, ReminderRow, TodayCollectionRow } from "@/types";
+import type { CollectionTrend, DashboardData, OverdueRow, ReminderRow, TodayCollectionRow } from "@/types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -84,7 +85,6 @@ async function computeDashboardData(today: Date): Promise<DashboardData> {
       type: { $ne: "NOC_REPRINT" },
     })
       .sort({ createdAt: -1 })
-      .limit(20)
       .lean(),
     getPenaltyRuleObj(),
   ]);
@@ -157,7 +157,6 @@ async function computeDashboardData(today: Date): Promise<DashboardData> {
       loanId: { $in: activeLoanIds },
     })
       .sort({ dueDate: 1 })
-      .limit(10)
       .lean(),
   ]);
   // Outstanding = remaining principal + interest of upcoming EMIs, less any
@@ -266,10 +265,8 @@ async function computeDashboardData(today: Date): Promise<DashboardData> {
     };
   });
 
-  // Real-time collection trend calculations for the dashboard chart
-  const sevenDaysAgo = new Date(startToday.getTime() - 6 * DAY_MS);
-  const sixMonthsAgo = new Date(today.getFullYear(), today.getMonth() - 5, 1);
-  const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+  // Real-time collection trend calculations for the dashboard chart (all in IST)
+  const { sevenDaysAgo, startOfMonth, sixMonthsAgo } = getIstTrendWindows(today);
 
   const [agg7Days, monthPayments, aggMonths] = await Promise.all([
     Payment.aggregate<{ _id: string; total: number }>([
@@ -288,18 +285,71 @@ async function computeDashboardData(today: Date): Promise<DashboardData> {
     ]),
   ]);
 
-  const dayMap = new Map(agg7Days.map((d) => [d._id, d.total]));
+  const collectionTrend = buildCollectionTrends({
+    today,
+    agg7Days,
+    monthPayments,
+    aggMonths,
+  });
+  const overdueLoans = new Set(overdueRows.map((r) => r.loanNo)).size;
+
+  return {
+    totalCustomers,
+    activeLoans,
+    closedLoans,
+    closedLoanAmount,
+    pendingEmis,
+    overdueEmis: overdueRows.length,
+    overdueLoans,
+    partialEmis,
+    todayCollection,
+    totalDisbursed,
+    pendingAmount,
+    totalCollection,
+    upcomingEmis,
+    overdueRows: overdueRows.sort((a, b) => b.daysLate - a.daysLate),
+    todayRows,
+    reminders: reminders.sort((a, b) => a.dueDate.localeCompare(b.dueDate)),
+    collectionTrend,
+  };
+}
+
+export function getIstTrendWindows(today: Date) {
+  const startToday = startOfToday(today);
+  const endToday = tomorrow(today);
+  const [istYear, istMonth] = isoDateIST(today).split("-").map(Number);
+  const sevenDaysAgo = new Date(startToday.getTime() - 6 * DAY_MS);
+  const startOfMonth = startOfISTDay(`${istYear}-${String(istMonth).padStart(2, "0")}-01`);
+  const sixMonthsBack = new Date(Date.UTC(istYear, istMonth - 1 - 5, 1));
+  const sixMonthsAgo = startOfISTDay(
+    `${sixMonthsBack.getUTCFullYear()}-${String(sixMonthsBack.getUTCMonth() + 1).padStart(2, "0")}-01`
+  );
+  return { startToday, endToday, sevenDaysAgo, startOfMonth, sixMonthsAgo, istYear, istMonth };
+}
+
+export function buildCollectionTrends(input: {
+  today: Date;
+  agg7Days: Array<{ _id: string; total: number }>;
+  monthPayments: Array<{ createdAt: Date | string; amount: number }>;
+  aggMonths: Array<{ _id: string; total: number }>;
+}): CollectionTrend {
+  const { startToday, istYear, istMonth } = getIstTrendWindows(input.today);
+
+  const dayMap = new Map(input.agg7Days.map((d) => [d._id, d.total]));
   const weekTrend = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date(startToday.getTime() - i * DAY_MS);
     const dateStr = isoDateIST(d);
-    const label = new Intl.DateTimeFormat("en-IN", { weekday: "short" }).format(d);
+    const label = new Intl.DateTimeFormat("en-IN", {
+      weekday: "short",
+      timeZone: APP_TIME_ZONE,
+    }).format(d);
     weekTrend.push({ label, amount: dayMap.get(dateStr) ?? 0 });
   }
 
   const weekSums = [0, 0, 0, 0, 0];
-  for (const p of monthPayments) {
-    const dayNum = new Date(p.createdAt).getDate();
+  for (const p of input.monthPayments) {
+    const dayNum = Number(isoDateIST(new Date(p.createdAt)).slice(8, 10));
     const wIdx = Math.min(4, Math.floor((dayNum - 1) / 7));
     weekSums[wIdx] += p.amount;
   }
@@ -311,44 +361,21 @@ async function computeDashboardData(today: Date): Promise<DashboardData> {
     { label: "Week 5", amount: weekSums[4] },
   ];
 
-  const monthMap = new Map(aggMonths.map((m) => [m._id, m.total]));
+  const monthMap = new Map(input.aggMonths.map((m) => [m._id, m.total]));
   const yearTrend = [];
   for (let i = 5; i >= 0; i--) {
-    const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    const label = new Intl.DateTimeFormat("en-IN", { month: "short" }).format(d);
+    const d = new Date(Date.UTC(istYear, istMonth - 1 - i, 1));
+    const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+    const label = new Intl.DateTimeFormat("en-IN", { month: "short", timeZone: "UTC" }).format(d);
     yearTrend.push({ label, amount: monthMap.get(key) ?? 0 });
   }
 
-  const collectionTrend = {
-    week: weekTrend,
-    month: monthTrend,
-    year: yearTrend,
-  };
-
-  return {
-    totalCustomers,
-    activeLoans,
-    closedLoans,
-    closedLoanAmount,
-    pendingEmis,
-    overdueEmis: overdueRows.length,
-    partialEmis,
-    todayCollection,
-    totalDisbursed,
-    pendingAmount,
-    totalCollection,
-    upcomingEmis,
-    overdueRows: overdueRows.sort((a, b) => b.daysLate - a.daysLate),
-    todayRows,
-    reminders: reminders.sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 10),
-    collectionTrend,
-  };
+  return { week: weekTrend, month: monthTrend, year: yearTrend };
 }
 
 export async function getDashboardData(today = new Date()): Promise<DashboardData> {
   const tenant = currentTenantId() ?? "global";
-  const day = `${today.toDateString()}::${tenant}`;
+  const day = `${isoDateIST(today)}::${tenant}`;
   if (dashboardCache && dashboardCache.day === day && Date.now() - dashboardCache.at < DASHBOARD_CACHE_TTL_MS) {
     return dashboardCache.value;
   }

@@ -12,6 +12,7 @@ interface DashboardAnalyticsProps {
   activeLoans: number;
   closedLoans: number;
   overdueEmis: number;
+  overdueLoans?: number;
   collectionTrend?: CollectionTrend;
 }
 
@@ -23,14 +24,22 @@ export function DashboardAnalytics({
   activeLoans,
   closedLoans,
   overdueEmis,
+  overdueLoans,
   collectionTrend,
 }: DashboardAnalyticsProps) {
   const [timeframe, setTimeframe] = useState<"week" | "month" | "year">("month");
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
-  // Recovery Rate calculation
+  // Recovery progress: share of total portfolio (collected + pending) received so far
   const totalAccounted = totalCollection + pendingAmount;
   const recoveryRate = totalAccounted > 0 ? Math.min(100, Math.round((totalCollection / totalAccounted) * 100)) : 100;
+
+  // On-time loan health: percentage of active loans with zero overdue EMIs
+  const overdueLoanCount = overdueLoans ?? overdueEmis;
+  const onTimePct =
+    activeLoans > 0
+      ? Math.max(0, Math.min(100, Math.round(((activeLoans - Math.min(activeLoans, overdueLoanCount)) / activeLoans) * 100)))
+      : 100;
 
   // Real database datasets or fallback
   const rawDatasets = collectionTrend ?? {
@@ -150,8 +159,8 @@ export function DashboardAnalytics({
             <p className="mt-1 whitespace-nowrap text-base sm:text-lg font-black text-teal-600">{inr(todayCollection)}</p>
           </div>
           <div className="col-span-2 rounded-xl bg-emerald-50/60 p-3 ring-1 ring-emerald-200/60 sm:col-span-1">
-            <p className="text-[11px] font-semibold text-emerald-800 uppercase tracking-wider">On-Time Health</p>
-            <p className="mt-1 whitespace-nowrap text-base sm:text-lg font-black text-emerald-700">{recoveryRate}% Steady</p>
+            <p className="text-[11px] font-semibold text-emerald-800 uppercase tracking-wider">On-Time Loans</p>
+            <p className="mt-1 whitespace-nowrap text-base sm:text-lg font-black text-emerald-700">{onTimePct}% On-Time</p>
           </div>
         </div>
 
@@ -273,7 +282,7 @@ export function DashboardAnalytics({
               <p className="text-xs text-zinc-500">Asset & recovery status</p>
             </div>
             <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-extrabold text-emerald-700 ring-1 ring-emerald-200/60">
-              {recoveryRate}% Safe
+              {onTimePct}% On-Time
             </span>
           </div>
 
@@ -354,7 +363,9 @@ export function DashboardAnalytics({
                 <span className="h-2.5 w-2.5 rounded-full bg-red-500" />
                 Overdue EMIs
               </span>
-              <span className="font-bold text-red-600">{overdueEmis} loans</span>
+              <span className="font-bold text-red-600">
+                {overdueLoans != null ? `${overdueLoans} loans (${overdueEmis} EMIs)` : `${overdueEmis} EMIs`}
+              </span>
             </div>
           </div>
         </div>
@@ -362,7 +373,7 @@ export function DashboardAnalytics({
         {/* Progress Bar at Bottom */}
         <div className="mt-4 rounded-xl bg-zinc-50 p-3 ring-1 ring-zinc-100">
           <div className="flex items-center justify-between text-[11px] font-bold">
-            <span className="text-zinc-600">Collection Velocity</span>
+            <span className="text-zinc-600">Recovered Progress</span>
             <span className="text-emerald-700">{recoveryRate}%</span>
           </div>
           <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-zinc-200">

@@ -111,6 +111,7 @@ export interface DashboardData {
   closedLoanAmount: number;
   pendingEmis: number;
   overdueEmis: number;
+  overdueLoans?: number;
   partialEmis: number;
   todayCollection: number;
   totalDisbursed: number;
