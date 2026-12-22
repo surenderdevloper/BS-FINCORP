@@ -3,8 +3,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Icon, type IconName } from "@/components/icons";
 
-// Hidden until explicitly requested by user. Code is 100% preserved.
-const SHOW_WELCOME_PAGE = false;
+// Set to false to hide the welcome landing page and redirect to /login.
+const SHOW_WELCOME_PAGE = true;
 
 export const metadata: Metadata = {
   title: "Loan & EMI Management Software",
